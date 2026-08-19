@@ -1,0 +1,60 @@
+name: ASISYA CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  build-and-test:
+    name: Build, Lint & Test (.NET 8 & React)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Restore .NET Dependencies
+        run: dotnet restore src/services/ProviderOptimizer/Asisya.ProviderOptimizer.sln
+
+      - name: Build .NET Solution
+        run: dotnet build src/services/ProviderOptimizer/Asisya.ProviderOptimizer.sln --configuration Release --no-restore
+
+      - name: Run .NET Unit & Integration Tests
+        run: dotnet test src/services/ProviderOptimizer/Asisya.ProviderOptimizer.sln --configuration Release --no-build --verbosity normal
+
+      - name: Install Frontend Dependencies
+        run: |
+          cd src/frontend
+          npm ci
+
+      - name: Build Frontend React App
+        run: |
+          cd src/frontend
+          npm run build
+
+  docker-build:
+    name: Docker Build Check
+    needs: build-and-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Build API Docker Image
+        run: docker build -t asisya-provider-optimizer:latest -f src/services/ProviderOptimizer/ProviderOptimizer.Api/Dockerfile .
+
+      - name: Build Frontend Docker Image
+        run: docker build -t asisya-frontend:latest -f src/frontend/Dockerfile .

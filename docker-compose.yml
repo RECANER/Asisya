@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database with PostGIS extensions
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: asisya-postgres
+    restart: always
+    environment:
+      POSTGRES_DB: asisya_providers_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d asisya_providers_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis for Distributed Locking and Caching
+  redis:
+    image: redis:7-alpine
+    container_name: asisya-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Core Microservice: ProviderOptimizerService (.NET 8)
+  provider-optimizer-api:
+    build:
+      context: .
+      dockerfile: src/services/ProviderOptimizer/ProviderOptimizer.Api/Dockerfile
+    container_name: asisya-provider-optimizer-api
+    restart: always
+    ports:
+      - "5000:5000"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Database=asisya_providers_db;Username=postgres;Password=postgrespassword
+      - ConnectionStrings__Redis=redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Frontend Web Dashboard (React 18 + Vite)
+  frontend:
+    build:
+      context: .
+      dockerfile: src/frontend/Dockerfile
+    container_name: asisya-frontend
+    restart: always
+    ports:
+      - "3000:80"
+    depends_on:
+      - provider-optimizer-api
+
+volumes:
+  postgres_data:
